@@ -1,0 +1,14 @@
+{
+  "name": "Pasko ng Angkan 2026",
+  "short_name": "Pasko 2026",
+  "description": "Pasko ng Angkan 2026 event management",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f5f7fb",
+  "theme_color": "#172554",
+  "icons": [
+    { "src": "assets/icons/favicon.svg?v=2.9", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "assets/icons/apple-touch-icon.png?v=2.9", "sizes": "180x180", "type": "image/png", "purpose": "any" }
+  ]
+}

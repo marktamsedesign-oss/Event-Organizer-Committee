@@ -1,5 +1,5 @@
 /* Pasko ng Angkan v2.9.9: cache ONLY public app files, never Sheets data or passwords. */
-const CACHE_NAME='pna-app-shell-v2.11';
+const CACHE_NAME='pna-app-shell-v2.11.1';
 const SHELL=[
   './','./index.html','./manifest.webmanifest',
   './assets/css/style.css?v=2.11','./assets/css/hero-animation.css?v=2.8',
