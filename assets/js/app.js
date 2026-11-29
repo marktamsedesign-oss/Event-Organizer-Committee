@@ -303,8 +303,41 @@ function canEditFinance(){return isManager()||isHeadOf("COM-FIN")}
 function canDeleteFinance(entry){return canEditFinance()&&(isManager()||entry?.recordedBy===state.user?.id)}
 function canEditFood(){return isManager()||isHeadOf("COM-FOOD")}
 function active(value){return value===true||value===1||String(value).toLowerCase()==="true"}
+// Assignee matching. Sheets values can arrive with stray spaces, different
+// letter case, as a comma/JSON text list, or as numbers; and one person can
+// end up with two user rows. Normalise all of these so no assignment is lost.
+function normId(v){return String(v??"").trim().toLowerCase()}
+function normPersonName(v){return String(v??"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim()}
+function taskAssigneeIds(t){
+  const raw=t?.assigneeIds;let list=[];
+  if(Array.isArray(raw))list=raw;
+  else if(typeof raw==="number")list=[raw];
+  else if(typeof raw==="string"&&raw.trim()){
+    const text=raw.trim();
+    if(text.startsWith("[")){try{const parsed=JSON.parse(text);if(Array.isArray(parsed))list=parsed}catch{}}
+    if(!list.length)list=text.replace(/^\[|\]$/g,"").split(/[,;|\n]/).map(x=>x.replace(/^["']|["']$/g,""));
+  }
+  const seen=new Set();
+  return list.map(x=>String(x??"").trim()).filter(x=>x&&!seen.has(normId(x))&&seen.add(normId(x)));
+}
+// All user IDs that belong to the same person: the ID itself plus any other
+// user row with the same full name (duplicate rows created by re-adding someone).
+function personIdSet(userId){
+  const ids=new Set([normId(userId)]);
+  const users=state.bootstrap?.users||[];
+  const me=users.find(u=>normId(u.id)===normId(userId));
+  const name=normPersonName(me?.name||(state.user&&normId(state.user.id)===normId(userId)?state.user.name:""));
+  if(name)users.forEach(u=>{if(normPersonName(u.name)===name)ids.add(normId(u.id))});
+  return ids;
+}
+function isTaskAssignedTo(t,ids){return taskAssigneeIds(t).some(id=>ids.has(normId(id)))}
+function duplicateNameUsers(){
+  const groups=new Map();
+  (state.bootstrap?.users||[]).forEach(u=>{const k=normPersonName(u.name);if(k)groups.set(k,[...(groups.get(k)||[]),u])});
+  return [...groups.values()].filter(g=>g.length>1);
+}
 function userName(id){
-  const match=(state.bootstrap?.users||[]).find(u=>u.id===id);
+  const match=(state.bootstrap?.users||[]).find(u=>normId(u.id)===normId(id));
   return match?.name || (id?"Unmatched assignee (please reassign)":"Unassigned");
 }
 function committeeName(id){return (state.committees.find(c=>c.id===id)||state.bootstrap?.committees?.find(c=>c.id===id))?.name||"Unassigned"}
@@ -924,11 +957,12 @@ function renderLoginUsers(){
 function renderConnectionError(message){$("#committeeList").innerHTML=`<div class="empty-state"><strong>Database connection needs attention</strong>${esc(message)}<p class="muted">Check the Apps Script v2 deployment, the shared /exec URL, and your spreadsheet schema.</p></div>`}
 function renderDataIntegrity(){
   const host=$("#dataIntegritySummary");if(!host)return;
-  const userIds=new Set((state.bootstrap?.users||[]).map(u=>u.id));
-  const unknown=[...new Set(state.tasks.flatMap(t=>Array.isArray(t.assigneeIds)?t.assigneeIds:[]).filter(id=>id&&!userIds.has(id)))];
-  const unknownMemberIds=[...new Set(state.members.map(m=>m.userId).filter(id=>id&&!userIds.has(id)))];
-  if(unknown.length||unknownMemberIds.length){
-    host.textContent=`${unknown.length} unmatched task assignee ID(s), ${unknownMemberIds.length} unmatched member ID(s). A Director should review these assignments. No records were silently discarded.`;
+  const userIds=new Set((state.bootstrap?.users||[]).map(u=>normId(u.id)));
+  const unknown=[...new Set(state.tasks.flatMap(taskAssigneeIds).filter(id=>!userIds.has(normId(id))))];
+  const unknownMemberIds=[...new Set(state.members.map(m=>m.userId).filter(id=>id&&!userIds.has(normId(id))))];
+  const dupes=duplicateNameUsers();
+  if(unknown.length||unknownMemberIds.length||dupes.length){
+    host.textContent=`${unknown.length} unmatched task assignee ID(s), ${unknownMemberIds.length} unmatched member ID(s)${dupes.length?`, ${dupes.length} name(s) with more than one user record (${dupes.map(g=>g[0].name).join(", ")})`:""}. A Director should review these assignments. No records were silently discarded.`;
     host.classList.add("data-warning");
   }else{
     host.textContent=`All loaded task assignees and committee members match active users. ${state.updates.length} task updates loaded. ${state.registrations.length} active registrations.`;
@@ -1251,7 +1285,8 @@ async function retryPeopleRolesLoad(){
   return directoryFetchPromise;
 }
 function personTasks(userId){
-  return activeTasks().filter(t=>Array.isArray(t.assigneeIds)&&t.assigneeIds.includes(userId)).sort(personalTaskOrder);
+  const ids=personIdSet(userId);
+  return activeTasks().filter(t=>isTaskAssignedTo(t,ids)).sort(personalTaskOrder);
 }
 function describeResponsibility(a){return a.committee+(a.responsibility?` — ${a.responsibility}`:"");}
 function renderPeopleRoles(){
@@ -1338,9 +1373,10 @@ function personalTaskOrder(a,b){
 function renderMyAssignments(){
   const panel=$("#myAssignmentsContent");
   if(!state.user){panel.innerHTML='<div class="empty-state">Sign in to view your assignments.</div>';return;}
-  const memberships=state.members.filter(m=>m.userId===state.user.id&&active(m.active)&&state.committees.some(c=>c.id===m.committeeId));
+  const myIds=personIdSet(state.user.id);
+  const memberships=state.members.filter(m=>myIds.has(normId(m.userId))&&active(m.active)&&state.committees.some(c=>c.id===m.committeeId));
   const uniqueIds=[...new Set(memberships.map(m=>m.committeeId))];
-  const personalTasks=activeTasks().filter(t=>Array.isArray(t.assigneeIds)&&t.assigneeIds.includes(state.user.id)).sort(personalTaskOrder);
+  const personalTasks=activeTasks().filter(t=>isTaskAssignedTo(t,myIds)).sort(personalTaskOrder);
   const completed=personalTasks.filter(t=>t.status==="Completed").length;
   const pending=personalTasks.length-completed;
   $("#myAssignmentsSubtitle").textContent=`${state.user.name} · ${state.user.position||state.user.accessRole} · ${pending} active task${pending===1?"":"s"}`;
@@ -1503,7 +1539,7 @@ function renderTasks(){
   const committeeId=$("#taskCommitteeFilter").value,status=$("#taskStatusFilter").value,query=$("#taskSearch").value.toLowerCase();
   const matches=activeTasks().filter(t=>(!committeeId||t.committeeId===committeeId)&&(!status||t.status===status)&&(!query||(t.title+" "+(t.description||"")+" "+committeeName(t.committeeId)).toLowerCase().includes(query)));
   $("#taskList").innerHTML=matches.length?matches.map(t=>{
-    const names=(Array.isArray(t.assigneeIds)?t.assigneeIds:[]).map(userName).join(", ")||"Not assigned";
+    const names=taskAssigneeIds(t).map(userName).join(", ")||"Not assigned";
     const events=Array.isArray(t.completionHistory)?t.completionHistory:[];
     const latest=events.length?events[0]:null;
     const who=t.completedByName||latest?.actorName||"";
@@ -1955,7 +1991,7 @@ function taskEditor(t=null){
   // but never preselect a committee outside the current user's permissions.
   const selectedFilter=$("#taskCommitteeFilter")?.value||"";
   const suggestedCommittee=allowed.some(c=>c.id===selectedFilter)?selectedFilter:allowed[0].id;
-  openEditor(t?"Edit task":"Create task",fields,"saveTask",t?{...t,addAssigneesAsSupport:true}:{committeeId:suggestedCommittee,assigneeIds:[],priority:"Normal",dueDate:"2026-12-10",addAssigneesAsSupport:true});
+  openEditor(t?"Edit task":"Create task",fields,"saveTask",t?{...t,assigneeIds:taskAssigneeIds(t).map(id=>(state.bootstrap?.users||[]).find(u=>normId(u.id)===normId(id))?.id||id),addAssigneesAsSupport:true}:{committeeId:suggestedCommittee,assigneeIds:[],priority:"Normal",dueDate:"2026-12-10",addAssigneesAsSupport:true});
 }
 function financeEditor(entry=null){
   if(!canEditFinance())return toast("Only the Finance Heads or Directors may edit finance records.");
@@ -2119,7 +2155,7 @@ function committeeReportRows(detailed=false){
         tasks.forEach(t=>{
           const done=t.status==="Completed";
           lines.push(`  ${done?"✅":"☐"} ${t.title}${t.status==="Blocked"?" [BLOCKED]":""}${t.priority==="Urgent"?" [URGENT]":""}`);
-          const assignees=Array.isArray(t.assigneeIds)?t.assigneeIds.map(userName):[];
+          const assignees=taskAssigneeIds(t).map(userName);
           if(assignees.length)lines.push(`     Responsible: ${assignees.join(", ")}`);
           if(t.dueDate)lines.push(`     Due: ${shortDate(t.dueDate)}`);
           if(done&&t.completedByName)lines.push(`     Done by ${t.completedByName}${t.completedAt?` · ${formatCompletionDate(t.completedAt)}`:""}`);
@@ -2134,7 +2170,7 @@ function committeeReportRows(detailed=false){
       if(open.length){
         lines.push(`📝 To do (${open.length}):`);
         open.slice(0,3).forEach(t=>{
-          const names=Array.isArray(t.assigneeIds)?t.assigneeIds.slice(0,2).map(userName):[];
+          const names=taskAssigneeIds(t).slice(0,2).map(userName);
           lines.push(`  ☐ ${t.title}${names.length?` — ${names.join(", ")}`:""}${t.priority==="Urgent"?" ❗":""}`);
         });
         if(open.length>3)lines.push(`  + ${open.length-3} more tasks`);
@@ -2203,7 +2239,7 @@ async function copyShareReport(){
 
 function exportCsv(){
   const rows=[["Committee","Task","Assignees","Status","Priority","Due date","Completed by","Completed at"],...activeTasks().map(t=>[
-    committeeName(t.committeeId),t.title,(Array.isArray(t.assigneeIds)?t.assigneeIds:[]).map(userName).join("; "),t.status,t.priority,t.dueDate,t.completedByName||"",t.completedAt||""
+    committeeName(t.committeeId),t.title,taskAssigneeIds(t).map(userName).join("; "),t.status,t.priority,t.dueDate,t.completedByName||"",t.completedAt||""
   ])];
   const csv="\ufeff"+rows.map(row=>row.map(value=>'"'+String(value??"").replace(/"/g,'""')+'"').join(",")).join("\r\n");
   const blob=new Blob([csv],{type:"text/csv;charset=utf-8"});const url=URL.createObjectURL(blob);
