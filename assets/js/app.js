@@ -330,6 +330,13 @@ function personIdSet(userId){
   if(name)users.forEach(u=>{if(normPersonName(u.name)===name)ids.add(normId(u.id))});
   return ids;
 }
+function personFoodItems(userId){
+  const ids=personIdSet(userId);
+  const names=new Set((state.bootstrap?.users||[]).filter(u=>ids.has(normId(u.id))).map(u=>normPersonName(u.name)));
+  if(state.user&&ids.has(normId(state.user.id)))names.add(normPersonName(state.user.name));
+  return (state.foodItems||[]).filter(f=>f.assignedTo?ids.has(normId(f.assignedTo)):(f.assignedToName&&names.has(normPersonName(f.assignedToName))))
+    .sort((a,b)=>(a.status==="Done")-(b.status==="Done")||String(a.item).localeCompare(String(b.item)));
+}
 function isTaskAssignedTo(t,ids){return taskAssigneeIds(t).some(id=>ids.has(normId(id)))}
 function duplicateNameUsers(){
   const groups=new Map();
@@ -1377,10 +1384,12 @@ function renderMyAssignments(){
   const memberships=state.members.filter(m=>myIds.has(normId(m.userId))&&active(m.active)&&state.committees.some(c=>c.id===m.committeeId));
   const uniqueIds=[...new Set(memberships.map(m=>m.committeeId))];
   const personalTasks=activeTasks().filter(t=>isTaskAssignedTo(t,myIds)).sort(personalTaskOrder);
+  const myFood=personFoodItems(state.user.id);
+  const foodDone=myFood.filter(f=>f.status==="Done").length,foodOpen=myFood.length-foodDone;
   const completed=personalTasks.filter(t=>t.status==="Completed").length;
   const pending=personalTasks.length-completed;
-  $("#myAssignmentsSubtitle").textContent=`${state.user.name} · ${state.user.position||state.user.accessRole} · ${pending} active task${pending===1?"":"s"}`;
-  const summary=`<div class="my-stats"><div><strong>${uniqueIds.length}</strong><span>My committees</span></div><div><strong>${personalTasks.length}</strong><span>Assigned tasks</span></div><div><strong>${completed}</strong><span>Completed</span></div></div>`;
+  $("#myAssignmentsSubtitle").textContent=`${state.user.name} · ${state.user.position||state.user.accessRole} · ${pending} active task${pending===1?"":"s"}${foodOpen?` · ${foodOpen} food item${foodOpen===1?"":"s"} to do`:""}`;
+  const summary=`<div class="my-stats"><div><strong>${uniqueIds.length}</strong><span>My committees</span></div><div><strong>${personalTasks.length+myFood.length}</strong><span>Assigned tasks</span></div><div><strong>${completed+foodDone}</strong><span>Completed</span></div></div>`;
   const committees=uniqueIds.length?uniqueIds.map(id=>{
     const c=state.committees.find(x=>x.id===id);const st=committeeStats(id);
     const assignments=memberships.filter(m=>m.committeeId===id);
@@ -1390,11 +1399,15 @@ function renderMyAssignments(){
   }).join(""):'<div class="empty-state"><strong>No committee assignment yet</strong>Ask your committee head or Director to assign you.</div>';
   const myTasks=personalTasks.length?personalTasks.map(t=>{
     const when=t.status==="Completed"&&t.completedAt?`<span>Completed ${esc(formatCompletionDate(t.completedAt))}${t.completedByName?` by ${esc(t.completedByName)}`:""}</span>`:"";
-    return `<article class="my-task-row"><div class="my-row-head"><div><strong>${esc(t.title)}</strong><p class="muted">${esc(committeeName(t.committeeId))} · ${esc(t.priority||"Normal")} priority${t.dueDate?` · Due ${esc(t.dueDate)}`:""}</p></div>${badge(t.status||"Pending")}</div><div class="my-task-footer">${when?`<small>${when}</small>`:'<small>Assigned to you</small>'}<button class="small-btn icon-action my-view-task" type="button" data-id="${esc(t.id)}" title="Open this task" aria-label="Open task: ${esc(t.title)}">${icon("list-todo")}</button></div></article>`;
+    return `<article class="my-task-row"><div class="my-row-head"><div><strong>${esc(t.title)}</strong><p class="muted">${esc(committeeName(t.committeeId))} · ${esc(t.priority||"Normal")} priority${t.dueDate?` · Due ${esc(shortDate(t.dueDate))}`:""}</p></div>${badge(t.status||"Pending")}</div><div class="my-task-footer">${when?`<small>${when}</small>`:'<small>Assigned to you</small>'}<button class="small-btn icon-action my-view-task" type="button" data-id="${esc(t.id)}" title="Open this task" aria-label="Open task: ${esc(t.title)}">${icon("list-todo")}</button></div></article>`;
   }).join(""):'<div class="empty-state"><strong>No tasks directly assigned to you</strong>Use the committee icons above to see your committee’s full task list.</div>';
-  panel.innerHTML=summary+`<div class="my-assignments-section"><h3>My committees</h3><div class="my-committee-list">${committees}</div></div><div class="my-assignments-section"><h3>My assigned tasks</h3><div class="my-task-list">${myTasks}</div></div>`;
+  panel.innerHTML=summary+`<div class="my-assignments-section"><h3>My committees</h3><div class="my-committee-list">${committees}</div></div><div class="my-assignments-section"><h3>My assigned tasks</h3><div class="my-task-list">${myTasks}</div></div>`+
+    (myFood.length?`<div class="my-assignments-section"><h3>My food &amp; supplies</h3><div class="my-task-list">${myFood.map(f=>`<article class="my-task-row"><div class="my-row-head"><div><strong>${esc(f.item)}</strong><p class="muted">${esc(f.category||"Food")}${f.quantity?` · Qty: ${esc(f.quantity)}`:""}</p>${f.remarks?`<div class="task-note">${esc(f.remarks)}</div>`:""}</div>${badge(f.status||"Todo")}</div><div class="my-task-footer"><small>Assigned to you</small><button class="small-btn icon-action my-view-food" type="button" title="Open the Food list" aria-label="Open the Food list for ${esc(f.item)}">${icon("list-todo")}</button></div></article>`).join("")}</div></div>`:"");
   panel.querySelectorAll(".my-view-committee").forEach(b=>b.onclick=()=>{
     $("#myAssignmentsDialog").close();goToCommitteeTasks(b.dataset.id);
+  });
+  panel.querySelectorAll(".my-view-food").forEach(b=>b.onclick=()=>{
+    $("#myAssignmentsDialog").close();switchTab("food");window.scrollTo({top:0,behavior:"smooth"});
   });
   panel.querySelectorAll(".my-view-task").forEach(b=>b.onclick=()=>{
     const t=state.tasks.find(x=>x.id===b.dataset.id);if(!t)return;
