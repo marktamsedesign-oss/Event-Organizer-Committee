@@ -1245,7 +1245,7 @@ function peopleRolesData(){
   const query=($("#peopleRolesSearch")?.value||"").trim().toLocaleLowerCase();
   const filtered=sorted.filter(person=>{
     if(!query)return true;
-    return [person.name,person.position,person.accessRole,...person.heads.flatMap(a=>[a.committee,a.responsibility]),...person.support.flatMap(a=>[a.committee,a.responsibility])]
+    return [person.name,person.position,person.accessRole,...person.heads.flatMap(a=>[a.committee,a.responsibility]),...person.support.flatMap(a=>[a.committee,a.responsibility]),...personFoodItems(person.id).map(f=>f.item)]
       .some(value=>String(value).toLocaleLowerCase().includes(query));
   });
   const collator=new Intl.Collator("en-PH",{numeric:true,sensitivity:"base"});
@@ -1316,9 +1316,11 @@ function renderPeopleRoles(){
   $("#peopleRolesStats").textContent=`${people.length} of ${total} people · Name sorting · ${fullSnapshotLoaded?"roles & tasks":"roles loaded; tasks still syncing"}`;
   host.innerHTML=people.length?people.map((p,index)=>{
     const assigned=personTasks(p.id),done=assigned.filter(t=>t.status==="Completed").length;
+    const food=personFoodItems(p.id),foodOpen=food.filter(f=>f.status!=="Done");
+    const foodBlock=food.length?`<div class="people-task-mini"><strong>Food &amp; supplies (${foodOpen.length} to do)</strong>${foodOpen.length?`<ul>${foodOpen.map(f=>`<li>${esc(f.item)}${f.quantity?` · Qty: ${esc(f.quantity)}`:""}</li>`).join("")}</ul>`:" · All food items done"}</div>`:"";
     const roles=[...p.heads.map(a=>`<li>👤 <b>Head</b> · ${esc(describeResponsibility(a))}</li>`),...p.support.map(a=>`<li>🤝 <b>Support</b> · ${esc(describeResponsibility(a))}</li>`)].join("");
     const needs=assigned.filter(t=>t.status!=="Completed").slice(0,3).map(t=>`<li>${esc(t.title)} · ${esc(committeeName(t.committeeId))}${t.dueDate?` · Due ${esc(shortDate(t.dueDate))}`:""}</li>`).join("");
-    return `<article class="people-person-card"><div class="people-person-heading"><span class="people-person-number">${index+1}</span><div><h3>${esc(p.name)}</h3><p class="muted">${p.heads.length} Head · ${p.support.length} Support${fullSnapshotLoaded?` · ${done}/${assigned.length} tasks complete`:" · tasks syncing"}</p></div></div><ul class="people-compact-roles">${roles||'<li>No committee assignment yet</li>'}</ul>${assigned.length?`<div class="people-task-mini"><strong>To do (${assigned.length-done})</strong>${needs?`<ul>${needs}</ul>`:" · All assigned tasks done"}</div>`:""}</article>`;
+    return `<article class="people-person-card"><div class="people-person-heading"><span class="people-person-number">${index+1}</span><div><h3>${esc(p.name)}</h3><p class="muted">${p.heads.length} Head · ${p.support.length} Support${fullSnapshotLoaded?` · ${done}/${assigned.length} tasks complete${food.length?` · ${food.length-foodOpen.length}/${food.length} food done`:""}`:" · tasks syncing"}</p></div></div><ul class="people-compact-roles">${roles||'<li>No committee assignment yet</li>'}</ul>${assigned.length?`<div class="people-task-mini"><strong>To do (${assigned.length-done})</strong>${needs?`<ul>${needs}</ul>`:" · All assigned tasks done"}</div>`:""}${foodBlock}</article>`;
   }).join(""):'<div class="empty-state"><strong>No matching people</strong>Try a different name, role, or committee.</div>';
   $("#copyPeopleRolesBtn").disabled=!people.length;
 }
@@ -1331,7 +1333,8 @@ function shortDate(value){
 function buildPeopleRolesText(){
   const {people}=peopleRolesData();
   const assignedTotal=people.reduce((n,p)=>n+personTasks(p.id).length,0);
-  const lines=["🎄 *PASKO NG ANGKAN 2026*",`👥 *PEOPLE & TASKS* · ${people.length} people · ${assignedTotal} task assignments`];
+  const foodTotal=people.reduce((n,p)=>n+personFoodItems(p.id).length,0);
+  const lines=["🎄 *PASKO NG ANGKAN 2026*",`👥 *PEOPLE & TASKS* · ${people.length} people · ${assignedTotal} task assignments${foodTotal?` · ${foodTotal} food assignments`:""}`];
   if(unsyncedCount())lines.push("⚠️ Some recent changes are not yet confirmed by Sheets.");
   people.forEach((p,i)=>{
     const ts=personTasks(p.id),done=ts.filter(t=>t.status==="Completed").length;
@@ -1342,6 +1345,9 @@ function buildPeopleRolesText(){
     const open=ts.filter(t=>t.status!=="Completed");
     if(open.length){lines.push(`📝 To do (${open.length}):`);open.forEach(t=>lines.push(`  ☐ ${t.title} (${committeeName(t.committeeId)}${t.dueDate?`, ${shortDate(t.dueDate)}`:""})`));}
     else if(ts.length)lines.push("✅ All assigned tasks completed");
+    const food=personFoodItems(p.id),foodOpen=food.filter(f=>f.status!=="Done");
+    if(foodOpen.length){lines.push(`🍽️ Food & supplies (${foodOpen.length}):`);foodOpen.forEach(f=>lines.push(`  ☐ ${f.item}${f.quantity?` (Qty: ${f.quantity})`:""}`));}
+    else if(food.length)lines.push("✅ All food items done");
   });
   return lines.join("\n");
 }
