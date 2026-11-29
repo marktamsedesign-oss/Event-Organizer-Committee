@@ -1,10 +1,10 @@
 /* Pasko ng Angkan v2.9.9: cache ONLY public app files, never Sheets data or passwords. */
-const CACHE_NAME='pna-app-shell-v2.11.4';
+const CACHE_NAME='pna-app-shell-v2.11.5';
 const SHELL=[
   './','./index.html','./manifest.webmanifest',
   './assets/css/style.css?v=2.11','./assets/css/hero-animation.css?v=2.8',
   './assets/js/api.js?v=2.9.2','./assets/js/finance-model.js?v=2.9.6',
-  './assets/js/member-autocomplete.js?v=2.10','./assets/js/registration-duplicates.js?v=2.11','./assets/js/app.js?v=2.11.4','./assets/js/hero-animation.js?v=2.8',
+  './assets/js/member-autocomplete.js?v=2.10','./assets/js/registration-duplicates.js?v=2.11','./assets/js/app.js?v=2.11.5','./assets/js/hero-animation.js?v=2.8',
   './assets/icons/favicon.svg?v=2.9','./assets/icons/apple-touch-icon.png?v=2.9'
 ];
 self.addEventListener('install',event=>{
@@ -28,7 +28,14 @@ self.addEventListener('fetch',event=>{
  event.respondWith((async()=>{
    const cache=await caches.open(CACHE_NAME);
    if(isPage){
-     try{const fresh=await fetch(req);if(fresh.ok)await cache.put(new URL('./index.html',scope),fresh.clone());return fresh;}
+     try{
+       // Revalidate the page with GitHub on every online load so a new release
+       // is picked up immediately instead of after the browser's 10-minute cache.
+       let fresh=await fetch(new Request(req.url,{cache:'no-cache',credentials:'same-origin'}));
+       if(fresh.redirected)fresh=await fetch(req); // navigations cannot reuse a followed redirect
+       if(fresh.ok&&!fresh.redirected)await cache.put(new URL('./index.html',scope),fresh.clone());
+       return fresh;
+     }
      catch{const stored=await cache.match(new URL('./index.html',scope));return stored||Response.error();}
    }
    const cached=await cache.match(req);

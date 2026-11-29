@@ -669,7 +669,17 @@ function updateOfflineBanner(){
 }
 function registerOfflineApp(){
   if(!('serviceWorker' in navigator)||!window.isSecureContext)return;
+  // A page that was already controlled by an older service worker reloads once
+  // when the new release takes over, unless edits are still syncing or a form
+  // is open; then it asks the person to refresh when ready.
+  const hadController=!!navigator.serviceWorker.controller;let reloadedForUpdate=false;
+  navigator.serviceWorker.addEventListener('controllerchange',()=>{
+    if(!hadController||reloadedForUpdate)return;
+    if(unsyncedCount()||document.querySelector('dialog[open] form')){toast("A new version is ready. Refresh the page once your changes are saved.");return;}
+    reloadedForUpdate=true;location.reload();
+  });
   navigator.serviceWorker.register('./sw.js',{scope:'./',updateViaCache:'none'})
+    .then(reg=>reg.update().catch(()=>{}))
     .catch(err=>console.warn('Offline app shell could not be cached:',err));
 }
 function updateSaveState(){
