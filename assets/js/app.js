@@ -1158,7 +1158,16 @@ function bindEvents(){
   $("#taskStatusFilter").onchange=renderTasks;
   $("#taskSearch").oninput=renderTasks;
   $("#exportBtn").onclick=exportCsv;
-  $$("[data-close]").forEach(b=>b.onclick=()=>$("#"+b.dataset.close).close());
+  $$("[data-close]").forEach(b=>b.onclick=()=>requestCloseDialog($("#"+b.dataset.close)));
+  ["editDialog","registrationDialog"].forEach(id=>$("#"+id).addEventListener("cancel",event=>{
+    // Escape key / back gesture: ask before throwing away typed changes.
+    event.preventDefault();requestCloseDialog(event.currentTarget);
+  }));
+  ["editForm","registrationForm"].forEach(id=>{
+    const form=$("#"+id);
+    const clear=event=>clearFieldError(event.target);
+    form.addEventListener("input",clear);form.addEventListener("change",clear);
+  });
   $("#editForm").onsubmit=saveEditor;
   setupEditorKeyboardBar();
   document.addEventListener("click",ev=>{
@@ -1495,7 +1504,7 @@ function renderMembersDialog(){
   $("#membersList").querySelectorAll(".member-remove").forEach(b=>b.onclick=async()=>{
     const member=state.members.find(m=>m.id===b.dataset.id);
     if(!member)return;
-    if(!await confirmAction(`Remove ${member.name} from ${c.name}? Existing task history will remain.`))return;
+    if(!await confirmAction(`Remove ${member.name} from ${c.name}? Existing task history will remain.`,{yes:"Remove member"}))return;
     queueWrite("removeMember",{memberId:member.id},()=>{state.members=state.members.filter(m=>m.id!==member.id);if(state.bootstrap)state.bootstrap.members=state.members});
     renderMembersDialog();toast("Member removed. Saving in background…");
   });
@@ -1504,7 +1513,7 @@ async function archiveCommittee(id){
   if(!isManager())return toast("Only Directors can delete committees.");
   const committee=state.committees.find(c=>c.id===id);if(!committee)return;
   const stats=committeeStats(id);
-  if(!await confirmAction(`Delete ${committee.name} from active committees? ${stats.total} task(s) and all member assignments will be hidden, but kept in Google Sheets so a Director can restore them.`))return;
+  if(!await confirmAction(`Delete ${committee.name} from active committees? ${stats.total} task(s) and all member assignments will be hidden, but kept in Google Sheets so a Director can restore them.`,{yes:"Delete committee"}))return;
   queueWrite("deleteCommittee",{id},()=>{
     state.committees=state.committees.filter(c=>c.id!==id);
     state.archivedCommittees=[...state.archivedCommittees,{...committee,active:false}];
@@ -1607,7 +1616,7 @@ async function receiveRegistrationClick(id){
   const calc=calculateFinance();
   const amount=FinanceModel.registrationRate(row.registrationType);
   if(!amount||calc.registrationPayments.has(String(id)))return;
-  if(!await confirmAction(`Confirm receipt of ${money(amount)} from ${row.name} (${row.registrationType})? This moves the amount from Receivables into Total Funds.`))return;
+  if(!await confirmAction(`Confirm receipt of ${money(amount)} from ${row.name} (${row.registrationType})? This moves the amount from Receivables into Total Funds.`,{yes:"Confirm received",tone:"primary"}))return;
   queueWrite("receiveRegistration",{registrationId:id,date:TODAY()},null);
   toast("Recording received payment. It counts as collected after Google Sheets confirms it…");
 }
@@ -1615,7 +1624,7 @@ async function reverseRegistrationClick(id){
   if(!canEditFinance()||!financeLedgerVerified||registrationPaymentPending(id))return;
   const row=state.registrations.find(r=>r.id===id),calc=calculateFinance();
   const payment=calc.registrationPayments.get(String(id));if(!row||!payment)return;
-  if(!await confirmAction(`Undo ${money(payment.amount)} received from ${row.name}? This returns the amount to outstanding receivables.`))return;
+  if(!await confirmAction(`Undo ${money(payment.amount)} received from ${row.name}? This returns the amount to outstanding receivables.`,{yes:"Undo payment"}))return;
   queueWrite("reverseRegistrationPayment",{registrationId:id},null);
   toast("Payment reversal queued. Google Sheets will confirm the updated totals…");
 }
@@ -1717,14 +1726,14 @@ function renderFinance(){
   host.querySelectorAll(".finance-release-payable").forEach(b=>b.onclick=async()=>{
     const item=state.finance.find(x=>x.id===b.dataset.id);
     if(!item||item.type!=="Payable"||financePayoutPending(item.id))return;
-    if(!await confirmAction(`Confirm ${money(item.amount)} released for ${item.description}? This will count as paid Expenses and reduce Cash Available.`))return;
+    if(!await confirmAction(`Confirm ${money(item.amount)} released for ${item.description}? This will count as paid Expenses and reduce Cash Available.`,{yes:"Mark as paid",tone:"primary"}))return;
     queueWrite("releasePayable",{payableId:item.id,date:TODAY()},null);
     toast("Payment release queued. Totals update after Sheets confirms it.");
   });
   host.querySelectorAll(".finance-undo-payout").forEach(b=>b.onclick=async()=>{
     const item=state.finance.find(x=>x.id===b.dataset.id);
     if(!item||financePayoutPending(item.id))return;
-    if(!await confirmAction(`Undo release of ${money(item.amount)} for ${item.description}? This will restore the payable and Cash Available.`))return;
+    if(!await confirmAction(`Undo release of ${money(item.amount)} for ${item.description}? This will restore the payable and Cash Available.`,{yes:"Undo release"}))return;
     queueWrite("reversePayableRelease",{payableId:item.id},null);
     toast("Undoing payment after Google Sheets confirmation…");
   });
@@ -1733,7 +1742,7 @@ function renderFinance(){
   });
   host.querySelectorAll(".finance-undo-receipt").forEach(b=>b.onclick=async()=>{
     const item=state.finance.find(x=>x.id===b.dataset.id);if(!item||financeReceiptPending(item.id))return;
-    if(!await confirmAction(`Undo receipt for ${money(item.amount)} — ${item.description}? This will reduce collected funds.`))return;
+    if(!await confirmAction(`Undo receipt for ${money(item.amount)} — ${item.description}? This will reduce collected funds.`,{yes:"Undo receipt"}))return;
     queueWrite("reverseFinanceReceipt",{receivableId:item.id},null);
   });
   host.querySelectorAll(".finance-receive-registration").forEach(b=>b.onclick=()=>receiveRegistrationClick(b.dataset.id));
@@ -1741,7 +1750,7 @@ function renderFinance(){
   host.querySelectorAll(".finance-edit").forEach(b=>b.onclick=()=>financeEditor(state.finance.find(x=>x.id===b.dataset.id)));
   host.querySelectorAll(".finance-delete").forEach(b=>b.onclick=async()=>{
     const item=state.finance.find(x=>x.id===b.dataset.id);if(!item)return;
-    if(!await confirmAction(`Delete ${money(item.amount)} — ${item.description}? This cannot be undone.`))return;
+    if(!await confirmAction(`Delete ${money(item.amount)} — ${item.description}? This cannot be undone.`,{yes:"Delete entry"}))return;
     queueWrite("deleteFinance",{id:item.id},()=>{state.finance=state.finance.filter(x=>x.id!==item.id)});
     toast("Finance record removed locally. Syncing in background…");
   });
@@ -1763,7 +1772,7 @@ function renderFood(){
   });
   $$(".food-delete").forEach(b=>b.onclick=async()=>{
     const item=state.foodItems.find(x=>x.id===b.dataset.id);if(!item)return;
-    if(!await confirmAction(`Delete ${item.item} from the food list?`))return;
+    if(!await confirmAction(`Delete ${item.item} from the food list?`,{yes:"Delete item"}))return;
     queueWrite("deleteFoodItem",{id:item.id},()=>{state.foodItems=state.foodItems.filter(x=>x.id!==item.id)});
     toast("Food item deleted. Saving in background…");
   });
@@ -1804,7 +1813,7 @@ function renderRegistration(){
   list.querySelectorAll(".archive-registration").forEach(b=>b.onclick=async()=>{
     const row=rows.find(r=>r.id===b.dataset.id);
     if(!row||registrationPaymentPending(row.id))return toast("Payment sync is in progress. Sync before removing this registration.");
-    if(!await confirmAction(`Remove ${row.name} from attendance and finance totals? Any received payment will be reversed in the ledger. The audit record remains in Sheets.`))return;
+    if(!await confirmAction(`Remove ${row.name} from attendance and finance totals? Any received payment will be reversed in the ledger. The audit record remains in Sheets.`,{yes:"Remove registration"}))return;
     // A queued unsent registration can be cancelled locally without creating
     // an unnecessary add-then-delete race in Google Sheets.
     const failed=failedJobs.find(j=>isRegistrationJob(j)&&registrationRecords(j).some(r=>r.id===row.id));
@@ -1855,7 +1864,7 @@ function openRegistrationEditor(item=null){
   form.dataset.needsSync="false";
   $("#registrationDialogTitle").textContent=item?"Edit registration":"Quick registration";
   $("#registrationNextBtn").classList.toggle("hidden",!!item);
-  $("#registrationSaveCloseBtn").textContent=item?"Save changes":"Save & Close";
+  $("#registrationSaveCloseBtn").textContent=item?"Save changes":"Save & close";
   $("#registrationName").value=item?.name||"";
   $("#registrationType").value=item?.registrationType||"Working Adult";
   $("#registrationAttendees").value=String(item?.attendeeCount||1);
@@ -1870,6 +1879,8 @@ function openRegistrationEditor(item=null){
     if(!memberCatalogFetched)console.warn("Optional Members search unavailable:",err.message);
   });
   setFormBusy(form,false);
+  clearFormErrors(form);
+  markFormClean(form);
   if(!$("#registrationDialog").open)$("#registrationDialog").showModal();
 }
 function saveRegistrationForm(event){
@@ -1881,13 +1892,18 @@ function saveRegistrationForm(event){
     registrationType:$("#registrationType").value,attendeeCount:Number($("#registrationAttendees").value||1),
     notes:$("#registrationNotes").value.trim()};
   const error=$("#registrationError");error.textContent="";
-  if(!record.name||record.name.length>120){error.textContent="Enter a name (up to 120 characters).";return;}
-  const conflict=checkRegistrationDuplicates();
-  if(conflict.kind==="duplicate"){error.textContent=`${conflict.record.name} is already registered. This entry was not saved.`;return;}
-  if(!REGISTRATION_TYPES.includes(record.registrationType)){error.textContent="Choose a registration type.";return;}
+  clearFormErrors(form);
+  if(!record.name)setFieldError($("#registrationName"),"Enter the participant or family name.");
+  else if(record.name.length>120)setFieldError($("#registrationName"),"Use 120 characters or fewer.");
+  else{
+    const conflict=checkRegistrationDuplicates();
+    if(conflict.kind==="duplicate")setFieldError($("#registrationName"),`${conflict.record.name} is already registered. This entry was not saved.`);
+  }
+  if(!REGISTRATION_TYPES.includes(record.registrationType))setFieldError($("#registrationType"),"Choose a registration type.");
   if(record.registrationType!=="Family")record.attendeeCount=1;
-  if(!Number.isInteger(record.attendeeCount)||record.attendeeCount<1||record.attendeeCount>100){error.textContent="Family attendees must be 1–100.";return;}
-  if(record.notes.length>350){error.textContent="Notes must be 350 characters or less.";return;}
+  if(!Number.isInteger(record.attendeeCount)||record.attendeeCount<1||record.attendeeCount>100)setFieldError($("#registrationAttendees"),"Enter a number from 1 to 100.");
+  if(record.notes.length>350)setFieldError($("#registrationNotes"),"Notes must be 350 characters or fewer.");
+  if(focusFirstError(form))return;
   if(old&&financeLedgerVerified&&calculateFinance().registrationPayments.has(String(old.id))&&old.registrationType!==record.registrationType){
     error.textContent="Payment already received. Undo it before changing the registration type.";return;
   }
@@ -1902,6 +1918,7 @@ function saveRegistrationForm(event){
     $("#registrationNotes").value="";
     $("#registrationAttendees").value="1";
     checkRegistrationDuplicates();
+    markFormClean(form);
     $("#registrationName").focus();
   }
   toast(`Queued: ${record.name}. ${unsyncedCount()} change(s) pending background sync.`);
@@ -1961,25 +1978,89 @@ function setupEditorKeyboardBar(){
 }
 
 // Editors and forms
+function fieldLabel(field){return `${esc(field.label)}${field.required?'<b class="req" aria-hidden="true"> *</b>':""}`}
+const FIELD_ERROR_SLOT='<small class="field-error" hidden></small>';
 function fieldHtml(field,value){
-  const v=value??field.value??"",required=field.required?" required":"";
+  const v=value??field.value??"",required=field.required?' required aria-required="true"':"";
   if(field.type==="hidden")return `<input type="hidden" name="${esc(field.name)}" value="${esc(v)}">`;
-  if(field.type==="textarea")return `<label class="field"><span>${esc(field.label)}</span><textarea class="form-input" name="${esc(field.name)}" rows="3"${required}>${esc(v)}</textarea></label>`;
-  if(field.type==="select")return `<label class="field"><span>${esc(field.label)}</span><select class="form-input" name="${esc(field.name)}"${required}>${field.options.map(option=>`<option value="${esc(option.value)}"${option.disabled?" disabled":""}${String(v)===String(option.value)?" selected":""}>${esc(option.label)}</option>`).join("")}</select></label>`;
+  if(field.type==="textarea")return `<label class="field"><span>${fieldLabel(field)}</span><textarea class="form-input" name="${esc(field.name)}" rows="3"${required}>${esc(v)}</textarea>${FIELD_ERROR_SLOT}</label>`;
+  if(field.type==="select")return `<label class="field"><span>${fieldLabel(field)}</span><select class="form-input" name="${esc(field.name)}"${required}>${field.options.map(option=>`<option value="${esc(option.value)}"${option.disabled?" disabled":""}${String(v)===String(option.value)?" selected":""}>${esc(option.label)}</option>`).join("")}</select>${FIELD_ERROR_SLOT}</label>`;
   if(field.type==="chips"){
     const picked=Array.isArray(v)?v:[];
     return `<fieldset class="chip-field"><legend>${esc(field.label)}</legend><div class="chip-list">${field.options.map(option=>`<label class="chip-option"><input type="checkbox" name="${esc(field.name)}" value="${esc(option.value)}"${picked.includes(option.value)?" checked":""}><span>${esc(option.label)}</span></label>`).join("")}</div></fieldset>`;
   }
   if(field.type==="checkbox")return `<label class="toggle-line"><input type="checkbox" name="${esc(field.name)}" value="true"${v===true||v==="true"?" checked":""}><span>${esc(field.label)}${field.hint?`<small class="form-hint">${esc(field.hint)}</small>`:""}</span></label>`;
-  return `<label class="field"><span>${esc(field.label)}</span><input class="form-input" name="${esc(field.name)}" type="${esc(field.type||"text")}" value="${esc(v)}"${required}${field.min!==undefined?` min="${esc(field.min)}"`:""}${field.max!==undefined?` max="${esc(field.max)}"`:""}${field.step!==undefined?` step="${esc(field.step)}"`:""}></label>`;
+  return `<label class="field"><span>${fieldLabel(field)}</span><input class="form-input" name="${esc(field.name)}" type="${esc(field.type||"text")}" value="${esc(v)}"${required}${field.type==="number"?' inputmode="decimal"':""}${field.min!==undefined?` min="${esc(field.min)}"`:""}${field.max!==undefined?` max="${esc(field.max)}"`:""}${field.step!==undefined?` step="${esc(field.step)}"`:""}>${FIELD_ERROR_SLOT}</label>`;
+}
+
+// ---- Form helpers: inline errors, worded actions, unsaved-changes guard ----
+function setFieldError(input,message){
+  if(!input)return;
+  const slot=input.closest("label,fieldset")?.querySelector(".field-error");
+  input.classList.add("invalid");input.setAttribute("aria-invalid","true");
+  if(slot){slot.textContent=message;slot.hidden=false;}
+}
+function clearFieldError(input){
+  if(!input?.classList?.contains("invalid"))return;
+  input.classList.remove("invalid");input.removeAttribute("aria-invalid");
+  const slot=input.closest("label,fieldset")?.querySelector(".field-error");
+  if(slot){slot.textContent="";slot.hidden=true;}
+}
+function clearFormErrors(form){form.querySelectorAll(".invalid").forEach(clearFieldError)}
+function focusFirstError(form){
+  const first=form.querySelector(".invalid");
+  if(!first)return false;
+  first.scrollIntoView({block:"center",behavior:"smooth"});
+  first.focus({preventScroll:true});
+  return true;
+}
+// Checks required fields and number limits; shows each problem under its field.
+function validateEditorFields(form){
+  clearFormErrors(form);
+  form.querySelectorAll("input.form-input,select.form-input,textarea.form-input").forEach(input=>{
+    const value=String(input.value||"").trim();
+    if(input.required&&!value){setFieldError(input,input.tagName==="SELECT"?"Please choose an option.":"This field is required.");return;}
+    if(input.type==="number"&&value){
+      const n=Number(value);
+      if(!Number.isFinite(n))setFieldError(input,"Enter a number.");
+      else if(input.min!==""&&n<Number(input.min))setFieldError(input,`Enter at least ${input.min}.`);
+      else if(input.max!==""&&n>Number(input.max))setFieldError(input,`Enter no more than ${input.max}.`);
+    }
+    if(input.type==="date"&&value&&!/^\d{4}-\d{2}-\d{2}$/.test(value))setFieldError(input,"Choose a valid date.");
+  });
+  return !focusFirstError(form);
+}
+function showEditError(message){
+  const el=$("#editError");el.textContent=message||"";
+  if(message)el.scrollIntoView({block:"center",behavior:"smooth"});
+}
+const EDITOR_SAVE_LABELS={saveTask:["Create task","Save task"],saveCommittee:["Add committee","Save committee"],
+  saveMember:["Assign member","Save assignment"],saveFinance:["Add entry","Save entry"],
+  receiveFinance:["Confirm received","Confirm received"],saveFoodItem:["Add item","Save item"],addUser:["Add user","Add user"]};
+function editorSaveLabel(action,editing){return (EDITOR_SAVE_LABELS[action]||["Save","Save"])[editing?1:0]}
+const formBaselines=new WeakMap();
+function registrationFormState(){return [$("#registrationName").value.trim(),$("#registrationType").value,$("#registrationAttendees").value,$("#registrationNotes").value.trim()]}
+function formState(form){return JSON.stringify(form.id==="registrationForm"?registrationFormState():collectFields(form))}
+function markFormClean(form){formBaselines.set(form,formState(form))}
+function formIsDirty(form){return formBaselines.has(form)&&formBaselines.get(form)!==formState(form)}
+async function requestCloseDialog(dialog){
+  if(!dialog?.open)return;
+  const form=dialog.querySelector("form#editForm,form#registrationForm");
+  if(form&&formIsDirty(form)&&!await confirmAction("You have changes that are not saved yet. Discard them?",{yes:"Discard changes",no:"Keep editing"}))return;
+  dialog.close();
 }
 function openEditor(title,fields,action,initial={}){
   if($("#editDialog").open)$("#editDialog").close();
   $("#editTitle").textContent=title;$("#editError").textContent="";
   $("#editFields").innerHTML=fields.map(f=>fieldHtml(f,initial[f.name])).join("");
   $("#editForm").dataset.action=action;$("#editForm").dataset.recordId=initial.id||"";
-  $("#editForm").querySelector('button[type="submit"]').classList.toggle("hidden",action==="readonly");
+  const saveBtn=$("#editSaveBtn");
+  saveBtn.classList.toggle("hidden",action==="readonly");
+  saveBtn.disabled=false;saveBtn.textContent=editorSaveLabel(action,!!initial.id);
+  $("#editCancelBtn").textContent=action==="readonly"?"Close":"Cancel";
+  markFormClean($("#editForm"));
   $("#editDialog").showModal();
+  $("#editForm").scrollTop=0;
   updateEditorKeyboardPosition();
 }
 function committeeEditor(c=null){
@@ -2086,13 +2167,17 @@ function saveEditor(ev){
   ev.preventDefault();
   const form=ev.target,action=form.dataset.action,recordId=form.dataset.recordId;
   if(action==="readonly")return;
+  const saveBtn=$("#editSaveBtn");
+  if(saveBtn.disabled)return; // ignore a double tap while saving
+  showEditError("");
+  if(!validateEditorFields(form))return;
   const data=collectFields(form);if(recordId)data.id=recordId;
   if(action==="saveTask"){
     const previously=state.tasks.find(t=>t.id===recordId);
-    if(previously&&!isManager()&&data.committeeId!==previously.committeeId){$("#editError").textContent="Only Directors may move tasks to another committee.";return}
+    if(previously&&!isManager()&&data.committeeId!==previously.committeeId){showEditError("Only Directors may move tasks to another committee.");return}
   }
   if(action==="addUser"&&(state.bootstrap?.users||[]).some(u=>u.name.trim().toLowerCase()===String(data.name||"").trim().toLowerCase())){
-    $("#editError").textContent="This user name is already registered.";return;
+    setFieldError(form.querySelector('[name="name"]'),"A user with this name already exists.");focusFirstError(form);return;
   }
   let payload,optimistic;
   switch(action){
@@ -2105,7 +2190,7 @@ function saveEditor(ev){
       const target=(state.bootstrap?.users||[]).find(u=>u.id===data.userId);
       const original=recordId?state.members.find(m=>m.id===recordId):null;
       const duplicate=state.members.find(m=>m.id!==original?.id&&m.committeeId===data.committeeId&&m.userId===data.userId);
-      if(duplicate){$("#editError").textContent="That person is already assigned to this committee. Choose someone else.";return}
+      if(duplicate){setFieldError(form.querySelector('[name="userId"]'),"This person is already in this committee. Choose someone else.");focusFirstError(form);return}
       const id=original?.id||recordId||localId();
       payload={member:{...data,id}};
       optimistic=()=>{
@@ -2123,7 +2208,7 @@ function saveEditor(ev){
     case "receiveFinance":{
       const entry=state.finance.find(e=>e.id===recordId&&e.type==="Receivables");
       if(!entry||financeReceiptPending(recordId))return;
-      if(!data.source){$("#editError").textContent="Choose where the received money came from.";return;}
+      if(!data.source){setFieldError(form.querySelector('[name="source"]'),"Choose where the money came from.");focusFirstError(form);return;}
       payload={receivableId:recordId,source:data.source,date:data.date};optimistic=null;break;
     }
     case "saveFinance":{
@@ -2137,18 +2222,23 @@ function saveEditor(ev){
       optimistic=()=>{const item={...old,...data,id,assignedToName:userName(data.assignedTo)||""};if(!data.assignedTo)item.assignedToName="";if(old)Object.assign(old,item);else state.foodItems.push(item)};break;
     }
     case "addUser":payload={user:data};optimistic=null;break;
-    default:$("#editError").textContent="Unsupported form action.";return;
+    default:showEditError("Unsupported form action.");return;
   }
+  saveBtn.disabled=true;saveBtn.textContent="Saving…";
   const queued=queueWrite(action,payload,optimistic);
-  if(queued===false){$("#editError").textContent="This edit was not queued. Enable browser storage and try again.";return;}
+  if(queued===false){saveBtn.disabled=false;saveBtn.textContent=editorSaveLabel(action,!!recordId);showEditError("This edit was not queued. Enable browser storage and try again.");return;}
   $("#editDialog").close();
   if(action==="saveMember"&&state.managingCommitteeId&&canManageMembers(state.managingCommitteeId))openMembers(state.managingCommitteeId);
   toast(action==="receiveFinance"?"Recording receipt in Google Sheets. It counts as collected only after confirmation…":"Updated instantly. Saving to Google Sheets in background…");
 }
 
-function confirmAction(message){
+// opts: {yes:"Delete item", no:"Keep", tone:"danger"|"primary"}
+function confirmAction(message,opts={}){
   return new Promise(resolve=>{
     const dlg=$("#confirmDialog");$("#confirmMessage").textContent=message;
+    const yes=$("#confirmYes"),no=$("#confirmNo"),danger=opts.tone!=="primary";
+    yes.textContent=opts.yes||"Confirm";yes.className=danger?"danger-btn":"primary-btn";
+    no.textContent=opts.no||(danger?"Keep":"Cancel");
     let finished=false;
     const finish=value=>{if(finished)return;finished=true;dlg.removeEventListener("close",onClose);if(dlg.open)dlg.close();resolve(value)};
     const onClose=()=>finish(false);

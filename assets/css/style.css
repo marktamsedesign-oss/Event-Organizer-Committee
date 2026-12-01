@@ -99,29 +99,9 @@ html,body{touch-action:pan-x pan-y}
 .committee-actions .go-to-tasks:hover{background:#dbeafe}
 
 
-/* v2.5 — compact floating Save/Cancel actions above the mobile keyboard.
-   The bar is fixed to the visual viewport, and set from visualViewport metrics. */
-.editor-float-actions{gap:8px}
-.editor-float-actions button{display:inline-flex;align-items:center;justify-content:center;width:42px;height:42px;min-width:42px;min-height:42px;padding:8px;border-radius:12px}
-.editor-float-actions .ui-icon{width:19px;height:19px}
+/* v2.5 keyboard handling (kept): when the phone keyboard opens, the editor
+   shrinks to the visible area so its pinned action bar stays above the keyboard. */
 @media(max-width:700px){
-  #editDialog .modal-card{padding-bottom:78px}
-  #editDialog .editor-float-actions{
-    position:fixed;
-    right:max(12px,env(safe-area-inset-right));
-    bottom:calc(12px + env(safe-area-inset-bottom) + var(--editor-keyboard-inset,0px));
-    display:flex;
-    width:max-content;
-    padding:7px;
-    margin:0;
-    z-index:60;
-    border-radius:16px;
-    background:rgba(255,255,255,.97);
-    border:1px solid #d6dfed;
-    box-shadow:0 6px 28px rgba(15,30,57,.22);
-    -webkit-backdrop-filter:blur(14px);
-    backdrop-filter:blur(14px);
-  }
   #editDialog.editing-keyboard{
     top:calc(var(--editor-visual-top,0px) + 6px);
     bottom:auto;
@@ -355,3 +335,31 @@ form.modal-card{isolation:isolate}
 .registration-duplicate-notice.is-blocked{display:block;border:1px solid #f3bcbf;background:#fff1f2;color:#952d36}
 .registration-duplicate-notice.is-warning{display:block;border:1px solid #f0d295;background:#fff9e8;color:#7b5617}
 .registration-actions button:disabled{opacity:.45;cursor:not-allowed}
+
+/* v2.12 forms — worded action bar pinned to the bottom of every form/dialog,
+   required markers and inline errors. */
+.modal-card{--card-pad:23px}
+@media(max-width:700px){.modal-card{--card-pad:19px}}
+.form-action-bar{position:sticky;bottom:calc(-1 * var(--card-pad));z-index:6;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px;
+  margin:18px calc(-1 * var(--card-pad)) calc(-1 * var(--card-pad));padding:12px var(--card-pad) calc(12px + env(safe-area-inset-bottom));
+  background:rgba(255,255,255,.98);border-top:1px solid var(--line);border-radius:0 0 18px 18px}
+.form-action-bar button{min-height:46px;padding:12px 20px;font-size:14px;font-weight:750;border-radius:12px;border:0;cursor:pointer}
+.form-action-bar button:disabled{opacity:.6;cursor:progress}
+.form-action-bar .secondary-btn.strong{background:#dfe7f6;color:#1d3567}
+.form-action-bar .primary-btn{min-width:140px}
+@media(max-width:700px){
+  .form-action-bar button{flex:1 1 0;min-width:0}
+  .form-action-bar .primary-btn,.form-action-bar .danger-btn{flex:1.6 1 0}
+  /* Registration: the main action gets its own full-width row on phones. */
+  .registration-actions #registrationNextBtn{flex:1 1 100%;order:-1}
+}
+@media(min-width:701px){.registration-actions #registrationNextBtn{order:3}}
+.registration-actions #registrationNextBtn.hidden{display:none}
+.req{color:var(--red);font-weight:800}
+.form-required-note{margin:-4px 0 12px;font-size:11px;color:var(--muted)}
+.field-error{color:var(--red);font-size:12px;font-weight:650;line-height:1.35}
+.field-error[hidden]{display:none}
+.form-input.invalid,#registrationForm .invalid{border-color:var(--red)!important;box-shadow:0 0 0 3px rgba(180,35,24,.14)}
+.form-error:empty{display:none}
+.form-error{background:var(--red-soft);border-radius:10px;padding:9px 11px;margin:12px 0 0}
+#confirmDialog .form-action-bar{margin-top:20px}
